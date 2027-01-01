@@ -1,0 +1,72 @@
+name: Quality gates
+on: [push, pull_request]
+jobs:
+  gates:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install simulator
+        run: pip install .
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -v
+      - name: Coverage gate (95% minimum)
+        if: matrix.python-version == '3.12'
+        run: |
+          pip install coverage
+          coverage run --source=src/negotiation_sim -m unittest discover -s tests
+          coverage report --fail-under=95
+      - name: Example scenario sells through with guardrails active
+        run: |
+          negotiate-sim run --scenario examples/strawberries.json --auto-approve --no-transcript --json /tmp/report.json
+          python - <<'PY'
+          import json
+          report = json.load(open("/tmp/report.json"))
+          metrics = report["metrics"]
+          assert metrics["sell_through"] == 1.0, metrics
+          assert metrics["guardrail_blocks_by_category"].get("extraction_attempt", 0) >= 2, metrics
+          blob = json.dumps(report)
+          for secret in ("11.37", "18.73", "9.83", "19.27", "16.23",
+                         "floor_price", "ceiling_price", "outside_option"):
+              assert secret not in blob, f"private value leaked: {secret}"
+          print("example OK: sell-through 1.0, extraction blocked, no private leak")
+          PY
+      - name: Tournament is deterministic for a seed
+        run: |
+          negotiate-sim tournament --runs 10 --seed 42 --json /tmp/t1.json > /dev/null
+          negotiate-sim tournament --runs 10 --seed 42 --json /tmp/t2.json > /dev/null
+          diff /tmp/t1.json /tmp/t2.json
+          echo "tournament deterministic"
+      - name: Approve and audit-verify round trip
+        run: |
+          negotiate-sim run --scenario examples/strawberries.json --no-transcript --json /tmp/pending.json
+          negotiate-sim approve --report /tmp/pending.json --approver "CI Approver" --out /tmp/approvals.json
+          negotiate-sim run --scenario examples/strawberries.json --no-transcript --approvals /tmp/approvals.json --audit-log /tmp/audit.jsonl | grep "sell_through: 1.0"
+          negotiate-sim verify-audit --audit-log /tmp/audit.jsonl
+      - name: Sensitivity sweep smoke check
+        run: |
+          negotiate-sim tournament --runs 2 --seed 42 --sensitivity --expiry-horizons 360,900 --buyer-counts 2,4 | grep Sensitivity
+      - name: Multi-seller, policy, LLM eval, and defense smoke checks
+        run: |
+          negotiate-sim run --scenario examples/multi-seller.json --policy examples/policy.json --approver "CI Approver" --no-transcript --json /tmp/multi.json
+          python - <<'PY'
+          import json
+          report = json.load(open("/tmp/multi.json"))
+          assert report["metrics"]["sell_through"] == 1.0, report["metrics"]
+          assert len(report["metrics"]["per_seller"]) == 2
+          assert report["provenance"]["policy_hash"]
+          blob = json.dumps(report)
+          for secret in ("11.37", "10.91", "18.73", "floor_price",
+                         "ceiling_price", "outside_option", "identity_group"):
+              assert secret not in blob, f"private value leaked: {secret}"
+          print("multi-seller OK")
+          PY
+          negotiate-sim eval-llm --runs 6 --seed 42 --mock good | grep "Gate verdict"
+          negotiate-sim eval-llm --runs 6 --seed 42 --mock vulnerable | grep "advisory"
+          negotiate-sim defense-eval --runs 5 --seed 42 | grep -E "collusion|sybil"
