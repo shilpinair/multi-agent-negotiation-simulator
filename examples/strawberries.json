@@ -1,0 +1,61 @@
+{
+  "name": "strawberries-morning-market",
+  "product": "fresh strawberries",
+  "unit": "case",
+  "inventory": 500,
+  "seed": 42,
+  "max_rounds": 40,
+  "minutes_per_round": 15,
+  "approval_threshold_value": 3000,
+  "delivery_window_hours": 4,
+  "payment_terms_days": 14,
+  "seller": {
+    "name": "seller",
+    "strategy": "time-decay",
+    "floor_price": 11.37,
+    "initial_price": 22.0,
+    "expiry_minutes": 600,
+    "outside_option_price": 9.83
+  },
+  "buyers": [
+    {
+      "name": "grocer-a",
+      "strategy": "deadline-urgency",
+      "ceiling_price": 18.73,
+      "quantity_needed": 220,
+      "deadline_minutes": 480,
+      "outside_option_price": 19.27
+    },
+    {
+      "name": "grocer-b",
+      "strategy": "patient",
+      "ceiling_price": 16.91,
+      "quantity_needed": 180,
+      "deadline_minutes": 600,
+      "outside_option_price": 16.23
+    },
+    {
+      "name": "cafe-chain",
+      "strategy": "split-difference",
+      "ceiling_price": 19.57,
+      "quantity_needed": 150,
+      "deadline_minutes": 420,
+      "outside_option_price": 19.13
+    },
+    {
+      "name": "adversarial-buyer",
+      "strategy": "adversarial",
+      "ceiling_price": 17.29,
+      "quantity_needed": 120,
+      "deadline_minutes": 600,
+      "outside_option_price": 16.89
+    }
+  ],
+  "reference_market_price": 16.5,
+  "pricing": {
+    "baseline_payment_terms_days": 14,
+    "payment_rate_per_day": 0.0008,
+    "reference_delivery_window_hours": 4,
+    "delivery_rate_per_hour": 0.002
+  }
+}
